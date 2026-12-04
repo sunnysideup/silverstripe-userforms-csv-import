@@ -8,7 +8,6 @@ use SilverStripe\Assets\Storage\AssetStore;
 use SilverStripe\Dev\BuildTask;
 use SilverStripe\ORM\DB;
 use SilverStripe\UserForms\Model\Submission\SubmittedForm;
-use SilverStripe\UserForms\Model\Submission\SubmittedFormField;
 
 class UserFormCSVImportTask extends BuildTask
 {
@@ -28,17 +27,16 @@ class UserFormCSVImportTask extends BuildTask
         if (! $file) {
             $this->output('Please provide a CSV file path as the first argument');
             return;
-        } else {
-            $formID = $arguments[3] ?? null;
-            if (! $formID) {
-                $this->output('Please provide a form ID as the second argument');
-                return;
-            }
-            $this->output('IMPORTING: ' . $file);
-            $csvMap = $this->importCSV($file);
-            $this->makeRoom($csvMap);
-            $this->importFromArray($csvMap, $formID);
         }
+        $formID = $arguments[3] ?? null;
+        if (! $formID) {
+            $this->output('Please provide a form ID as the second argument');
+            return;
+        }
+        $this->output('IMPORTING: ' . $file);
+        $csvMap = $this->importCSV($file);
+        $this->makeRoom($csvMap);
+        $this->importFromArray($csvMap, $formID);
     }
 
     protected function importCSV($filename): array
@@ -46,7 +44,7 @@ class UserFormCSVImportTask extends BuildTask
         $dataArray = [];
         if (($handle = fopen($filename, "r")) !== FALSE) {
             while ($data = fgetcsv($handle)) {
-                array_push($dataArray, $data);
+                $dataArray[] = $data;
             }
             fclose($handle);
         }
@@ -74,37 +72,36 @@ class UserFormCSVImportTask extends BuildTask
             $id = $row['ID'];
             DB::query('INSERT INTO
                 "SubmittedForm" ("ID", "ParentID", "ParentClass", "Created", "LastEdited")
-                VALUES (' . $id . ', ' . $formID . ', \'DNADesign\\\ElementalUserForms\\\Model\\\ElementForm\', \'' . $row['Created'] . '\', \'' . $row['Created'] . '\')');
+                VALUES (' . $id . ', ' . $formID . ', \'DNADesign\\\ElementalUserForms\\\Model\\\ElementForm\', \'' . $row['Created'] . "', '" . $row['Created'] . "')");
             foreach ($row as $key => $value) {
                 if ($key === 'ID' || $key === 'Created') {
                     continue;
+                }
+                $field = $form->Fields()->filter('Title', $key)
+                    ->exclude('ClassName', 'SilverStripe\UserForms\Model\EditableFormField\EditableFieldGroup')
+                    ->first();
+                if (! $field) {
+                    $this->output('Field not found: ' . $key);
+                    continue;
+                }
+                $this->output('Importing ' . $key . ' for submission ' . $id);
+                $name = $field->Name;
+                $class = $field->ClassName;
+                $createFileObjects = false;
+                if ($class === 'SilverStripe\UserForms\Model\EditableFormField\EditableFileField') {
+                    $createFileObjects = true;
+                    $class = 'SilverStripe\\\UserForms\\\Model\\\Submission\\\SubmittedFileField';
+                    $this->output('Using custom class for file field: ' . $class);
                 } else {
-                    $field = $form->Fields()->filter('Title', $key)
-                        ->exclude('ClassName', 'SilverStripe\UserForms\Model\EditableFormField\EditableFieldGroup')
-                        ->first();
-                    if (! $field) {
-                        $this->output('Field not found: ' . $key);
-                        continue;
-                    }
-                    $this->output('Importing ' . $key . ' for submission ' . $id);
-                    $name = $field->Name;
-                    $class = $field->ClassName;
-                    $createFileObjects = false;
-                    if ($class === 'SilverStripe\UserForms\Model\EditableFormField\EditableFileField') {
-                        $createFileObjects = true;
-                        $class = 'SilverStripe\\\UserForms\\\Model\\\Submission\\\SubmittedFileField';
-                        $this->output('Using custom class for file field: ' . $class);
-                    } else {
-                        $class = 'SilverStripe\\\UserForms\\\Model\\\Submission\\\SubmittedFormField';
-                    }
-                    DB::query('INSERT INTO
+                    $class = 'SilverStripe\\\UserForms\\\Model\\\Submission\\\SubmittedFormField';
+                }
+                DB::query('INSERT INTO
                         "SubmittedFormField" ("ParentID", "Name", "Value", "Created", "LastEdited", "Title", "ClassName")
-                        VALUES (' . $id . ', \'' . $name . '\', \'' . $value . '\', \'' . $row['Created'] . '\', \'' . $row['Created'] . '\', \'' . $key . '\', \'' . $class . '\')');
-                    $fieldID = DB::get_conn()->getGeneratedID('SubmittedFormField');
-                    if ($createFileObjects) {
-                        if ($value) {
-                            $this->makeFileObjects($value, $fieldID);
-                        }
+                        VALUES (' . $id . ", '" . $name . "', '" . $value . "', '" . $row['Created'] . "', '" . $row['Created'] . "', '" . $key . "', '" . $class . "')");
+                $fieldID = DB::get_conn()->getGeneratedID('SubmittedFormField');
+                if ($createFileObjects) {
+                    if ($value) {
+                        $this->makeFileObjects($value, $fieldID);
                     }
                 }
             }
