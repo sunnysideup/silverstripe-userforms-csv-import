@@ -2,6 +2,9 @@
 
 namespace Sunnysideup\UserformsCsvImport\Tasks;
 
+use Symfony\Component\Console\Input\InputInterface;
+use SilverStripe\PolyExecution\PolyOutput;
+use Symfony\Component\Console\Command\Command;
 use DNADesign\ElementalUserForms\Model\ElementForm;
 use SilverStripe\Assets\File;
 use SilverStripe\Assets\Storage\AssetStore;
@@ -12,14 +15,14 @@ use SilverStripe\UserForms\Model\Submission\SubmittedForm;
 class UserFormCSVImportTask extends BuildTask
 {
 
-    protected $title = 'UserForm CSV Import Task';
+    protected string $title = 'UserForm CSV Import Task';
 
-    protected $description = 'Import UserForm submissions from a CSV file (requires an ID column, intended for elemental forms)';
+    protected static string $description = 'Import UserForm submissions from a CSV file (requires an ID column, intended for elemental forms)';
 
-    private static $segment = 'UserFormCSVImportTask';
+    protected static string $commandName = 'UserFormCSVImportTask';
 
 
-    public function run($request)
+    protected function execute(InputInterface $input, PolyOutput $output): int
     {
         // Parse options
         $arguments = (array) $_SERVER['argv'];
@@ -37,13 +40,14 @@ class UserFormCSVImportTask extends BuildTask
         $csvMap = $this->importCSV($file);
         $this->makeRoom($csvMap);
         $this->importFromArray($csvMap, $formID);
+        return Command::SUCCESS;
     }
 
     protected function importCSV($filename): array
     {
         $dataArray = [];
         if (($handle = fopen($filename, "r")) !== FALSE) {
-            while ($data = fgetcsv($handle)) {
+            while ($data = fgetcsv($handle, escape: '\\')) {
                 $dataArray[] = $data;
             }
             fclose($handle);
