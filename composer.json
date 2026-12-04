@@ -35,8 +35,8 @@
   "minimum-stability": "dev",
   "prefer-stable": true,
   "bin": [
-    "bin/npm-build-userforms-csv-import.sh",
-    "bin/npm-watch-userforms-csv-import.sh"
+    "bin/sake-npm-build-userforms-csv-import.sh",
+    "bin/sake-npm-watch-userforms-csv-import.sh"
   ],
   "authors": [
     {

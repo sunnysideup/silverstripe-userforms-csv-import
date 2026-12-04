@@ -8,6 +8,7 @@ use Symfony\Component\Console\Command\Command;
 use DNADesign\ElementalUserForms\Model\ElementForm;
 use SilverStripe\Assets\File;
 use SilverStripe\Assets\Storage\AssetStore;
+use SilverStripe\Core\Convert;
 use SilverStripe\Dev\BuildTask;
 use SilverStripe\ORM\DB;
 use SilverStripe\UserForms\Model\Submission\SubmittedForm;
@@ -29,12 +30,12 @@ class UserFormCSVImportTask extends BuildTask
         $file = $arguments[2] ?? null;
         if (! $file) {
             $this->output('Please provide a CSV file path as the first argument');
-            return;
+            return Command::FAILURE;
         }
         $formID = $arguments[3] ?? null;
         if (! $formID) {
             $this->output('Please provide a form ID as the second argument');
-            return;
+            return Command::FAILURE;
         }
         $this->output('IMPORTING: ' . $file);
         $csvMap = $this->importCSV($file);
@@ -73,10 +74,11 @@ class UserFormCSVImportTask extends BuildTask
             return;
         }
         foreach ($csvMap as $row) {
-            $id = $row['ID'];
+            $id = (int) $row['ID'];
+            $created = Convert::raw2sql($row['Created']);
             DB::query('INSERT INTO
                 "SubmittedForm" ("ID", "ParentID", "ParentClass", "Created", "LastEdited")
-                VALUES (' . $id . ', ' . $formID . ', \'DNADesign\\\ElementalUserForms\\\Model\\\ElementForm\', \'' . $row['Created'] . "', '" . $row['Created'] . "')");
+                VALUES (' . $id . ', ' . (int) $formID . ', \'DNADesign\\\ElementalUserForms\\\Model\\\ElementForm\', \'' . $created . "', '" . $created . "')");
             foreach ($row as $key => $value) {
                 if ($key === 'ID' || $key === 'Created') {
                     continue;
@@ -101,7 +103,7 @@ class UserFormCSVImportTask extends BuildTask
                 }
                 DB::query('INSERT INTO
                         "SubmittedFormField" ("ParentID", "Name", "Value", "Created", "LastEdited", "Title", "ClassName")
-                        VALUES (' . $id . ", '" . $name . "', '" . $value . "', '" . $row['Created'] . "', '" . $row['Created'] . "', '" . $key . "', '" . $class . "')");
+                        VALUES (' . $id . ", '" . Convert::raw2sql($name) . "', '" . Convert::raw2sql($value) . "', '" . $created . "', '" . $created . "', '" . Convert::raw2sql($key) . "', '" . $class . "')");
                 $fieldID = DB::get_conn()->getGeneratedID('SubmittedFormField');
                 if ($createFileObjects) {
                     if ($value) {
