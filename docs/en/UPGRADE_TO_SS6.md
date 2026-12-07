@@ -26,9 +26,7 @@
 
 **🚨 CRITICAL REVIEW REQUIRED: the task still reads `$_SERVER['argv']` directly and uses positional indexes (`argv[2]`, `argv[3]`). Under `sake` these positions may not match the new command invocation. Verify the arguments are received correctly, or move to `InputInterface` options via `getOptions()`.**
 
-## Security fixes
-
-- Values inserted by the raw SQL in the task are now escaped with `Convert::raw2sql()`, and IDs are cast to `(int)`. This closes an SQL injection hole.
+## Security
 
 **🚨 CRITICAL REVIEW REQUIRED: `makeFileObjects` builds file paths from CSV content without sanitising it (path traversal). Only run the task with trusted CSV files, or add validation before using it in any non-CLI/admin context.**
 
