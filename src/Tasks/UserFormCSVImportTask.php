@@ -2,16 +2,19 @@
 
 namespace Sunnysideup\UserformsCsvImport\Tasks;
 
-use Symfony\Component\Console\Input\InputInterface;
-use SilverStripe\PolyExecution\PolyOutput;
-use Symfony\Component\Console\Command\Command;
 use DNADesign\ElementalUserForms\Model\ElementForm;
 use SilverStripe\Assets\File;
 use SilverStripe\Assets\Storage\AssetStore;
+use SilverStripe\Control\Director;
 use SilverStripe\Core\Convert;
 use SilverStripe\Dev\BuildTask;
 use SilverStripe\ORM\DB;
+use SilverStripe\PolyExecution\PolyOutput;
 use SilverStripe\UserForms\Model\Submission\SubmittedForm;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Formatter\OutputFormatter;
+use Symfony\Component\Console\Input\InputInterface;
+use Symfony\Component\Console\Input\InputOption;
 
 class UserFormCSVImportTask extends BuildTask
 {
@@ -23,24 +26,40 @@ class UserFormCSVImportTask extends BuildTask
     protected static string $commandName = 'UserFormCSVImportTask';
 
 
+    protected ?PolyOutput $polyOutput = null;
+
+    public function getOptions(): array
+    {
+        return [
+            new InputOption('file', 'f', InputOption::VALUE_REQUIRED, 'Path to the CSV file to import'),
+            new InputOption('form-id', null, InputOption::VALUE_REQUIRED, 'ID of the ElementForm the submissions belong to'),
+        ];
+    }
+
     protected function execute(InputInterface $input, PolyOutput $output): int
     {
-        // Parse options
-        $arguments = (array) $_SERVER['argv'];
-        $file = $arguments[2] ?? null;
-        if (! $file) {
-            $this->output('Please provide a CSV file path as the first argument');
+        $this->polyOutput = $output;
+        $file = (string) $input->getOption('file');
+        if ($file === '') {
+            $this->output('Please provide a CSV file path using --file=path/to/file.csv');
             return Command::FAILURE;
         }
-        $formID = $arguments[3] ?? null;
-        if (! $formID) {
-            $this->output('Please provide a form ID as the second argument');
+        $realFile = realpath($file);
+        if ($realFile === false || ! is_file($realFile) || ! is_readable($realFile)) {
+            $this->output('CSV file not found or not readable: ' . $file);
             return Command::FAILURE;
         }
-        $this->output('IMPORTING: ' . $file);
-        $csvMap = $this->importCSV($file);
+        $formID = (int) $input->getOption('form-id');
+        if ($formID < 1) {
+            $this->output('Please provide a form ID using --form-id=123');
+            return Command::FAILURE;
+        }
+        $this->output('IMPORTING: ' . $realFile);
+        $csvMap = $this->importCSV($realFile);
         $this->makeRoom($csvMap);
-        $this->importFromArray($csvMap, $formID);
+        if (! $this->importFromArray($csvMap, $formID)) {
+            return Command::FAILURE;
+        }
         return Command::SUCCESS;
     }
 
@@ -65,13 +84,13 @@ class UserFormCSVImportTask extends BuildTask
         return $dataArray;
     }
 
-    protected function importFromArray($csvMap, $formID)
+    protected function importFromArray($csvMap, $formID): bool
     {
         $count = 0;
         $form = ElementForm::get()->byID($formID);
         if (! $form) {
             $this->output('Form not found');
-            return;
+            return false;
         }
         foreach ($csvMap as $row) {
             $id = (int) $row['ID'];
@@ -114,6 +133,7 @@ class UserFormCSVImportTask extends BuildTask
             $count++;
         }
         $this->output('Imported ' . $count . ' submissions');
+        return true;
     }
 
     protected function makeFileObjects($fieldData, $formfieldID)
@@ -121,13 +141,29 @@ class UserFormCSVImportTask extends BuildTask
         $this->output('Creating file objects for field data: ' . $fieldData);
         $sections = explode(' - ', $fieldData);
 
-        $fileLink = explode('"', $sections[1])[1];
+        if (count($sections) < 2) {
+            $this->output('Unexpected file field data, skipping: ' . $fieldData);
+            return;
+        }
+
+        $fileLink = explode('"', $sections[1])[1] ?? '';
         $linkNoQuery = explode('?', $fileLink)[0];
 
         $linkArray = explode('/', $linkNoQuery);
         $processedFileLocation = array_slice($linkArray, 4);
 
-        $filename = $sections[0];
+        foreach ($processedFileLocation as $segment) {
+            if ($segment === '..' || $segment === '.' || str_contains($segment, "\0") || str_contains($segment, '\\')) {
+                $this->output('Unsafe file path in CSV data, skipping: ' . $fileLink);
+                return;
+            }
+        }
+
+        $filename = basename(str_replace('\\', '/', $sections[0]));
+        if ($filename === '' || $filename === '.' || $filename === '..') {
+            $this->output('Unsafe file name in CSV data, skipping: ' . $sections[0]);
+            return;
+        }
         $filenameLocation = array_slice($processedFileLocation, 0);
         array_pop($filenameLocation); //protected hash
         $filenameLocation = implode('/', $filenameLocation);
@@ -136,8 +172,15 @@ class UserFormCSVImportTask extends BuildTask
 
         $processedFileLocation = implode('/', $processedFileLocation);
 
+        $protectedFolder = realpath(Director::publicFolder() . '/assets/.protected');
+        $sourcePath = $protectedFolder ? realpath($protectedFolder . '/' . $processedFileLocation) : false;
+        if ($sourcePath === false || ! str_starts_with($sourcePath, $protectedFolder . DIRECTORY_SEPARATOR) || ! is_file($sourcePath)) {
+            $this->output('Source file not found in protected assets, skipping: ' . $processedFileLocation);
+            return;
+        }
+
         $file = File::create();
-        $file->setFromString(file_get_contents('public/assets/.protected/' . $processedFileLocation), $fileFilename, null, null, [
+        $file->setFromString(file_get_contents($sourcePath), $fileFilename, null, null, [
             'visibility' => AssetStore::VISIBILITY_PROTECTED,
         ]);
 
@@ -150,7 +193,7 @@ class UserFormCSVImportTask extends BuildTask
         // Now setup submittedfilefield object
         DB::query('INSERT INTO
             "SubmittedFileField" ("ID", "UploadedFileID")
-            VALUES (' . $formfieldID . ', ' . $fileID . ')');
+            VALUES (' . (int) $formfieldID . ', ' . (int) $fileID . ')');
     }
 
     protected function makeRoom($csvMap)
@@ -173,6 +216,8 @@ class UserFormCSVImportTask extends BuildTask
     protected function moveExistingID($existing, $newID)
     {
         $oldID = $existing->ID;
+        $newID = (int) $newID;
+        $oldID = (int) $oldID;
         DB::query('UPDATE "SubmittedForm" SET "ID" = ' . $newID . ' WHERE "ID" = ' . $oldID);
         DB::query('UPDATE "SubmittedFormField" SET "ParentID" = ' . $newID . ' WHERE "ParentID" = ' . $oldID);
     }
@@ -190,8 +235,8 @@ class UserFormCSVImportTask extends BuildTask
         return $largestNewID;
     }
 
-    protected function output($message)
+    protected function output($message): void
     {
-        echo $message . PHP_EOL;
+        $this->polyOutput?->writeln('<info>' . OutputFormatter::escape((string) $message) . '</info>');
     }
 }

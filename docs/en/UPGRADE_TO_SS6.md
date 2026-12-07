@@ -6,8 +6,7 @@
 
 - `sunnysideup/sswebpack_engine_only` (dev) now tracks `dev-main` instead of `5.x-dev`.
 - `phpunit/phpunit` is removed from `require-dev`. Use the version supplied by the Silverstripe 6 recipe/dev dependencies.
-
-**🚨 CRITICAL REVIEW REQUIRED: `composer.json` does not require `silverstripe/userforms` or `dnadesign/silverstripe-elemental-userforms`, although `UserFormCSVImportTask` depends on both. Add them to `require` manually (with Silverstripe 6-compatible constraints).**
+- `silverstripe/userforms` (`^7.1`) and `dnadesign/silverstripe-elemental-userforms` (`^5.1`) are now required in `composer.json`, because `UserFormCSVImportTask` depends on both.
 
 ## BuildTask API changes (`UserFormCSVImportTask`)
 
@@ -22,13 +21,8 @@
 
 - Required imports: `Symfony\Component\Console\Input\InputInterface`, `SilverStripe\PolyExecution\PolyOutput`, `Symfony\Component\Console\Command\Command`.
 - `execute()` must return an int. Missing arguments now return `Command::FAILURE`; a completed run returns `Command::SUCCESS`. Update any scripts that relied on the previous silent `return`.
-- Run the task via `sake tasks:UserFormCSVImportTask` (the command name replaces the old URL segment). Remove any `dev/tasks/UserFormCSVImportTask` references.
-
-**🚨 CRITICAL REVIEW REQUIRED: the task still reads `$_SERVER['argv']` directly and uses positional indexes (`argv[2]`, `argv[3]`). Under `sake` these positions may not match the new command invocation. Verify the arguments are received correctly, or move to `InputInterface` options via `getOptions()`.**
-
-## Security
-
-**🚨 CRITICAL REVIEW REQUIRED: `makeFileObjects` builds file paths from CSV content without sanitising it (path traversal). Only run the task with trusted CSV files, or add validation before using it in any non-CLI/admin context.**
+- Run the task via `vendor/bin/sake tasks:UserFormCSVImportTask --file=path/to/file.csv --form-id=123` (the command name replaces the old URL segment). Remove any `dev/tasks/UserFormCSVImportTask` references.
+- ⚠️ **BREAKING CHANGE:** the CSV path and form ID are now the `--file` (`-f`) and `--form-id` options, replacing the positional `$_SERVER['argv']` arguments.
 
 ## PHP changes
 
